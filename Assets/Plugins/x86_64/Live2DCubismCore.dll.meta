@@ -1,0 +1,30 @@
+fileFormatVersion: 2
+guid: 48f0451c8bbe52097f3b1368a05c192d
+PluginImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  isPreloaded: 0
+  validateReferences: 1
+  platformData:
+  - first:
+      :
+    second:
+      enabled: 0
+      settings: {}
+  - first:
+      Editor: Editor
+    second:
+      enabled: 1
+      settings:
+        CPU: x86_64
+        DefaultValueInitialized: true
+        OS: Windows
+  - first:
+      Standalone: Win64
+    second:
+      enabled: 1
+      settings:
+        CPU: x86_64
+  userData: 
+  assetBundleName: ""
+  assetBundleVariant: 

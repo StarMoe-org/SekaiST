@@ -1,0 +1,37 @@
+using System;
+using CP;
+
+using Sekai.UI;
+using TMPro;
+using UnityEngine;
+
+namespace Sekai
+{
+	public class FontSelectorCell : global::Sekai.UI.ListViewItem
+	{
+		[global::UnityEngine.SerializeField]
+		private global::Sekai.UI.CustomButton button;
+
+		[global::UnityEngine.SerializeField]
+		private global::Sekai.UI.CustomTextMesh text;
+
+		[global::UnityEngine.SerializeField]
+		private global::UnityEngine.GameObject selected;
+
+		public bool IsSelected
+		{
+			get
+			{
+				return selected.activeSelf;
+			}
+			set
+			{
+				selected.SetActive(value);
+			}
+		}
+
+		
+
+		
+	}
+}

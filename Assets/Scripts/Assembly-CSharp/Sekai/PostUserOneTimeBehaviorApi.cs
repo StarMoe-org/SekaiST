@@ -1,0 +1,6 @@
+using CP;
+
+namespace Sekai
+{
+	
+}
