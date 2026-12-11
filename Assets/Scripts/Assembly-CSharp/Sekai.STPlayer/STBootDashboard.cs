@@ -55,12 +55,8 @@ namespace Sekai.STPlayer
 				Page = "剧情",
 				MasterUrl = () => EnvironmentConfig.MasterDataBaseUrl,
 				SetMasterUrl = url => EnvironmentConfig.MasterDataBaseUrl = url,
-				SourceNames = new[] { "GitHub", "ghfast", "gh-proxy" },
-				SourceUrls = new[]
-				{
-					EnvironmentConfig.DEFAULT_MASTER_DATA_BASE_URL, EnvironmentConfig.MIRROR_GHFAST_MASTER_DATA_BASE_URL,
-					EnvironmentConfig.MIRROR_GHPROXY_MASTER_DATA_BASE_URL
-				},
+				SourceNames = EnvironmentConfig.MasterDataSourceNames,
+				SourceUrls = EnvironmentConfig.MasterDataSourceUrls,
 				Sync = force => SyncAsync(force).Forget(),
 				CacheCleaned = () => CP.SingletonMonoBehaviour<AssetBundleManager>.Instance.ClearCache(),
 				RemoteCan = "找剧情、播放（也能播 Story Studio 剧本）、录成视频、导出剧本、截图、点按翻页"
@@ -294,9 +290,9 @@ namespace Sekai.STPlayer
 		private void OnGUI()
 		{
 			Rect body = launcher.Begin();
-			if (launcher.Page == 1)
+			if (launcher.Page != 0)
 			{
-				launcher.DrawSettings(body);
+				launcher.DrawPage(body);
 			}
 			else if (body.width < 720f)
 			{

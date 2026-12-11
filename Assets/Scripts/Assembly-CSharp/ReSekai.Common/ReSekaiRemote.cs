@@ -203,7 +203,7 @@ namespace ReSekai
 			return hosts.Distinct().Select(h => $"http://{h}:{Port}").ToList();
 		}
 
-		private static string[] CommandLine()
+		internal static string[] CommandLine()
 		{
 #if UNITY_ANDROID && !UNITY_EDITOR
 			// adb shell am start -n <package>/com.unity3d.player.UnityPlayerActivity -e unity "-remote"
