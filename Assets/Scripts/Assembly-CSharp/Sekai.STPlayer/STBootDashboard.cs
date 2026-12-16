@@ -351,7 +351,7 @@ namespace Sekai.STPlayer
 				float countWidth = G.Measure(count, 12, false, ReSekaiFont.Mono) + 8f;
 				float tx = row.x + 14f, tw = row.width - 28f - countWidth;
 				G.Line(new Rect(tx, row.y + 7f, tw, 22f), g.Title, 14, G.TextColor, on);
-				G.Line(new Rect(tx, row.y + 29f, tw, 18f), g.Sub, 12, on ? G.AccentColor : G.TextDim);
+				G.Line(new Rect(tx, row.y + 29f, tw, 18f), g.Sub, 12, on ? G.AccentInk : G.TextDim);
 				G.Text(new Rect(row.xMax - 14f - countWidth, row.y, countWidth, row.height), count, 12, G.TextFaint, false, TextAnchor.MiddleRight, false, ReSekaiFont.Mono);
 			}
 			G.EndScroll();
@@ -374,19 +374,23 @@ namespace Sekai.STPlayer
 			// Header: kind, title, second line.
 			float heroHeight = compact ? 72f : 120f;
 			Rect hero = new Rect(rect.x, rect.y, rect.width, heroHeight);
-			G.FadeRight(new Rect(hero.x + 1f, hero.y + 1f, hero.width - 2f, hero.height - 1f), G.Accent(0.1f), 17f);
+			G.HeaderBand(hero, 20f);
 			string kind = STCatalog.CategoryNames[(int)g.Category];
 			float tagWidth = G.TagWidth(kind, 12);
 			float top = compact ? 12f : 28f;
-			G.Tag(new Rect(hero.x + pad, hero.y + top, tagWidth, 22f), kind, G.AccentColor, G.Accent(0.16f), 12);
-			G.Line(new Rect(hero.x + pad + tagWidth + 10f, hero.y + top, hero.width - pad * 2f - tagWidth - 10f, 22f), g.Sub, 12, G.TextDim);
-			G.Line(new Rect(hero.x + pad, hero.y + top + (compact ? 24f : 32f), hero.width - pad * 2f, compact ? 30f : 42f), g.Title, compact ? 19 : 26, G.TextColor, true);
-			G.Fill(new Rect(hero.x + 1f, hero.yMax - 1f, hero.width - 2f, 1f), G.Hairline);
+			using (G.Slate())
+			{
+				G.Tag(new Rect(hero.x + pad, hero.y + top, tagWidth, 22f), kind, Color.white, G.Colors.Button, 12);
+				G.Line(new Rect(hero.x + pad + tagWidth + 10f, hero.y + top, hero.width - pad * 2f - tagWidth - 10f, 22f), g.Sub, 12, G.TextDim);
+				G.Line(new Rect(hero.x + pad, hero.y + top + (compact ? 24f : 32f), hero.width - pad * 2f, compact ? 30f : 42f), g.Title, compact ? 19 : 26, G.TextColor, true);
+			}
 
 			// Bottom: play from the first episode, and whether to go on to the next.
 			float barHeight = compact ? 68f : 96f;
 			Rect bar = new Rect(rect.x + pad, rect.yMax - barHeight, rect.width - pad * 2f, barHeight);
-			G.Fill(new Rect(bar.x, bar.y, bar.width, 1f), G.Hairline);
+			// The bar is a shade off the panel's white, under a hairline that runs the panel's width.
+			G.RoundCorners(new Rect(rect.x, bar.y, rect.width, rect.yMax - bar.y), new Vector4(0f, 0f, 20f, 20f), G.Hex(0xFAFAFE));
+			G.Fill(new Rect(rect.x, bar.y, rect.width, 1.5f), G.Hairline);
 			Rect actions = compact ? new Rect(bar.x, bar.y + 10f, bar.width, 48f) : new Rect(bar.x, bar.y + 14f, bar.width, 68f);
 			if (!launcher.DrawBusy(actions)) DrawActions(actions, g);
 
@@ -414,24 +418,24 @@ namespace Sekai.STPlayer
 				if (!studio && G.Click(exp, 0x5400 + i, out expHover, out bool _)) export = e;
 				if (G.Click(row, 0x5100 + i, out bool hover, out bool down)) clicked = e;
 				if (Event.current.type != EventType.Repaint) continue;
-				G.Round(row, 12f, hover && !down ? G.ButtonColor : G.Raised);
+				G.Round(row, 14f, hover && !down ? G.SelectedColor : G.Raised);
 				// Most labels are a number or 第N話; a few are words (オープニング), so the tile grows to fit them.
 				Rect tile = new Rect(row.x + 12f, row.center.y - 16f, Mathf.Clamp(G.Measure(e.Label, 12, true) + 16f, 46f, 120f), 32f);
 				G.Round(tile, 9f, G.Accent(0.16f));
-				G.Line(new Rect(tile.x + 4f, tile.y, tile.width - 8f, tile.height), e.Label, 12, G.AccentColor, true, TextAnchor.MiddleCenter);
+				G.Line(new Rect(tile.x + 4f, tile.y, tile.width - 8f, tile.height), e.Label, 12, G.AccentInk, true, TextAnchor.MiddleCenter);
 				Rect icon = new Rect(row.xMax - 44f, row.center.y - 16f, 32f, 32f);
-				ReSekaiIcons.Draw(icon, ReSekaiIcon.Play, hover && !recHover && !expHover ? G.AccentColor : G.TextDim, 16f);
+				ReSekaiIcons.Draw(icon, ReSekaiIcon.Play, hover && !recHover && !expHover ? G.AccentInk : G.TextDim, 16f);
 				float titleEnd = icon.x;
 				if (STRecorder.Supported)
 				{
 					if (recHover) G.Round(rec, 9f, G.Accent(0.16f));
-					ReSekaiIcons.Draw(rec, ReSekaiIcon.Record, recHover ? G.AccentColor : G.TextDim, 16f);
+					ReSekaiIcons.Draw(rec, ReSekaiIcon.Record, recHover ? G.AccentInk : G.TextDim, 16f);
 					titleEnd = rec.x;
 				}
 				if (!studio)
 				{
 					if (expHover) G.Round(exp, 9f, G.Accent(0.16f));
-					ReSekaiIcons.Draw(exp, ReSekaiIcon.Upload, expHover ? G.AccentColor : G.TextDim, 16f);
+					ReSekaiIcons.Draw(exp, ReSekaiIcon.Upload, expHover ? G.AccentInk : G.TextDim, 16f);
 					titleEnd = exp.x;
 				}
 				G.Line(new Rect(tile.xMax + 14f, row.y, titleEnd - tile.xMax - 22f, row.height), e.Title, 14, G.TextColor, playing);
