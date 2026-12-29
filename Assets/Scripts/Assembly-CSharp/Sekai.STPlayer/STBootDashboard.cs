@@ -57,10 +57,37 @@ namespace Sekai.STPlayer
 				SetMasterUrl = url => EnvironmentConfig.MasterDataBaseUrl = url,
 				SourceNames = EnvironmentConfig.MasterDataSourceNames,
 				SourceUrls = EnvironmentConfig.MasterDataSourceUrls,
-				Sync = force => SyncAsync(force).Forget(),
+				Sync = force => SyncAsync(force, true).Forget(),
 				CacheCleaned = () => CP.SingletonMonoBehaviour<AssetBundleManager>.Instance.ClearCache(),
-				RemoteCan = "找剧情、播放（也能播 Story Studio 剧本）、录成视频、导出剧本、截图、点按翻页"
+				RemoteCan = "查找剧情、播放（含 Story Studio 剧本）、录制视频、导出剧本、截图、点按翻页",
+				Downloads = new ReSekaiDownloadsPage.App
+				{
+					Unit = "个", Noun = "剧情", Playing = "播放剧情时",
+					Shares = "和其他剧情共用的文件会保留。", Keeps = "播放时会重新下载。", LooseNote = "播放和取消的下载留下的",
+					Queue = new ReSekaiDownloads.Host
+					{
+						List = STDownloads.List, Rough = STDownloads.Rough,
+						Keep = name => PreloadPrefixes.Any(p => name.StartsWith(p, System.StringComparison.Ordinal))
+					},
+					Make = STDownloads.Make,
+					Batches = STDownloads.Batches(() => shown.Count > 0 ? shown : STCatalog.Groups(category), () => category == STCategory.Studio ? string.Empty : $"（{STCatalog.CategoryNames[(int)category]}）")
+				}
 			});
+			download = new ReSekaiDownloadButton(launcher);
+		}
+
+		private ReSekaiDownloadButton download;
+
+		/// <summary>After a sync and on every return: what is here, and once what was played before there was a queue.</summary>
+		private async UniTaskVoid CheckDownloadsAsync(STEpisode played)
+		{
+			await ReSekaiDownloads.CheckAsync();
+			await ReSekaiDownloads.AdoptAsync(STDownloads.PlayedBefore);
+			// The episode just played was downloaded by the story screen itself.
+			ReSekaiDownloads.Item item = launcher.Downloads == null || played?.Group == null || STDownloads.Find(played.Group) != null ? null : STDownloads.StoryItem(played.Group, new[] { played });
+			if (item == null) return;
+			await ReSekaiDownloads.ListAsync(item, CancellationToken.None);
+			ReSekaiDownloads.Adopt(item);
 		}
 
 		private void Start()
@@ -76,11 +103,12 @@ namespace Sekai.STPlayer
 				bool online = ReSekaiSource.Mirror ? STCdn.Last != null : !string.IsNullOrEmpty(EnvironmentConfig.AssetBundleUrlBase);
 				launcher.Net = online ? ReSekaiLauncher.NetState.Online : ReSekaiLauncher.NetState.Offline;
 				RestoreGroup();
+				CheckDownloadsAsync(string.IsNullOrEmpty(STLaunch.LastError) ? STLaunch.Last : null).Forget();
 				if (!string.IsNullOrEmpty(STLaunch.LastError)) launcher.Status = STLaunch.LastError;
 				return;
 			}
 			started = true;
-			SyncAsync(false).Forget();
+			SyncAsync(false, false).Forget();
 		}
 
 		private void OnDestroy()
@@ -107,8 +135,16 @@ namespace Sekai.STPlayer
 			launcher.Status = text;
 		}
 
-		private async UniTaskVoid SyncAsync(bool forceCookie)
+		/// <summary>
+		/// The sync was asked for by the user (the chip, the menu): its success is said in a message. That of a start is
+		/// not (the header says 已同步), so no message lies over the top of the page each time the app opens; going
+		/// offline, a failure or a warning is always said. As SekaiMV does.
+		/// </summary>
+		private bool syncAsked;
+
+		private async UniTaskVoid SyncAsync(bool forceCookie, bool asked)
 		{
+			syncAsked = asked;
 			await launcher.Run("正在同步", true, ct => SyncCore(forceCookie, ct));
 		}
 
@@ -127,11 +163,11 @@ namespace Sekai.STPlayer
 				if (!await STCdn.LoadCachedAsync(SetStatus))
 				{
 					launcher.Net = ReSekaiLauncher.NetState.Failed;
-					launcher.Status = why + "（第一次使用需要联网）";
+					launcher.Status = why + "（首次使用需要联网）";
 					return;
 				}
 				launcher.Net = ReSekaiLauncher.NetState.Offline;
-				launcher.Status = "离线：只能播放已下载的剧情。" + why;
+				launcher.Status = "离线：仅可播放已下载的剧情。" + why;
 			}
 			// What TitleController did after loading master data: UI texts come from the wordings table.
 			WordingManager.Init();
@@ -142,9 +178,10 @@ namespace Sekai.STPlayer
 			if (online)
 			{
 				await PreloadAsync(ct);
-				launcher.Status = $"就绪  数据 {EnvironmentConfig.VersionData.DataVersion}  {STCatalog.EpisodeCount} 话";
+				launcher.SetStatus($"就绪  数据 {EnvironmentConfig.VersionData.DataVersion}  {STCatalog.EpisodeCount} 话", syncAsked);
 			}
 			ready = true;
+			CheckDownloadsAsync(null).Forget();
 			STRecorder.StartFromCommandLine();
 		}
 
@@ -163,7 +200,7 @@ namespace Sekai.STPlayer
 			}
 			await ReSekaiBundlePatcher.PrepareAsync(STCdn.GetStoragePaths(names), (done, total) =>
 			{
-				launcher.Status = $"转换贴图 {done}/{total}（每个文件只做一次）";
+				launcher.Status = $"转换贴图 {done}/{total}（每个文件仅需转换一次）";
 				launcher.Progress = 0.8f + 0.2f * done / Mathf.Max(1, total);
 			}, ct);
 		}
@@ -203,12 +240,12 @@ namespace Sekai.STPlayer
 		{
 			if (!ready || launcher.Busy)
 			{
-				return launcher.Busy ? "正在忙：" + launcher.Status : "列表还没准备好";
+				return launcher.Busy ? "正在处理其他任务，请稍后再试" : "数据尚未同步完成，请稍后再试";
 			}
 			AssetBundleManager bundles = CP.SingletonMonoBehaviour<AssetBundleManager>.Instance;
 			if (episode.Msk == null && !bundles.ExistsBundleFile(episode.Bundle))
 			{
-				launcher.Status = $"资源清单里没有这一话的剧情文件（{episode.Bundle}）";
+				launcher.Status = $"资源清单中没有此话的剧情文件（{episode.Bundle}）";
 				return launcher.Status;
 			}
 			STLaunch.PlayNext = next ?? playNext;
@@ -229,8 +266,12 @@ namespace Sekai.STPlayer
 			if (!ready || launcher.Busy || exporting) return;
 			exporting = true;
 			launcher.Status = $"正在导出「{episode.Title}」…";
-			StartCoroutine(Msk.MskExport.ExportEpisode(episode, (path, error) =>
+			bool answered = false;
+			void Done(string path, string error)
 			{
+				// Once: the guard answers as well when the export ended or threw without a word.
+				if (answered) return;
+				answered = true;
 				exporting = false;
 				if (error != null)
 				{
@@ -239,19 +280,47 @@ namespace Sekai.STPlayer
 				}
 				// Android: also in the shared Documents folder, where Story Studio in a browser can open it.
 				string shared = Msk.MskFile.Publish(path);
-				launcher.Status = "已导出 Studio 剧本：" + (shared ?? Msk.MskFile.Shown(path)) + "（Studio 分类里也能直接播放）";
-			}));
+				launcher.Status = "已导出 Studio 剧本：" + (shared ?? Msk.MskFile.Shown(path)) + "（可在 Studio 分类中直接播放）";
+			}
+			StartCoroutine(Guarded(Msk.MskExport.ExportEpisode(episode, Done), Done));
+		}
+
+		/// <summary>
+		/// Runs the export so that it always answers: an exception inside a coroutine ends it without calling back, which
+		/// left <see cref="exporting"/> set, every later export ignored and the status at 正在导出. The export answers
+		/// through done itself; this answers only when it threw or ended without doing so.
+		/// </summary>
+		private static System.Collections.IEnumerator Guarded(System.Collections.IEnumerator run, System.Action<string, string> done)
+		{
+			while (true)
+			{
+				object step;
+				try
+				{
+					if (!run.MoveNext()) break;
+					step = run.Current;
+				}
+				catch (System.Exception ex)
+				{
+					Debug.LogException(ex);
+					string why = ReSekaiErrors.Describe(ex);
+					done(null, string.IsNullOrEmpty(why) ? ex.Message : why);
+					yield break;
+				}
+				yield return step;
+			}
+			done(null, "导出未完成，请重试");
 		}
 
 		private void StartRecording(STEpisode episode)
 		{
 			if (!ready || launcher.Busy)
 			{
-				launcher.Status = launcher.Busy ? "正在忙：" + launcher.Status : "列表还没准备好";
+				launcher.Status = launcher.Busy ? "正在处理其他任务，请稍后再试" : "数据尚未同步完成，请稍后再试";
 				return;
 			}
 			string error = STRecorder.Begin(new STRecorder.Options { Episode = episode });
-			launcher.Status = error ?? $"录制「{episode.Title}」：自动播放，跑得比实时快；按 Esc 取消";
+			launcher.Status = error ?? $"正在录制「{episode.Title}」：自动播放，速度快于实时；按 Esc 取消";
 		}
 
 		/// <summary>The recording's progress, then where the video went, on the panel's status line.</summary>
@@ -333,7 +402,7 @@ namespace Sekai.STPlayer
 			Rect view = new Rect(col.X, col.Y, rect.xMax - col.X - 6f, rect.yMax - col.Y - (compact ? 8f : 14f));
 			if (shown.Count == 0)
 			{
-				G.Text(view, ready ? "没有符合的剧情" : launcher.Busy ? "正在同步…" : "还没有剧情数据", 13, G.TextFaint, false, TextAnchor.MiddleCenter);
+				G.Text(view, ready ? "没有符合条件的剧情" : launcher.Busy ? "正在同步…" : "暂无剧情数据", 13, G.TextFaint, false, TextAnchor.MiddleCenter);
 				GUI.enabled = was;
 				return;
 			}
@@ -350,6 +419,7 @@ namespace Sekai.STPlayer
 				string count = g.Episodes.Count.ToString();
 				float countWidth = G.Measure(count, 12, false, ReSekaiFont.Mono) + 8f;
 				float tx = row.x + 14f, tw = row.width - 28f - countWidth;
+				if (launcher.Downloads != null && ReSekaiDownloadsPage.Mark(new Rect(row.xMax - 14f - countWidth - 18f, row.center.y - 9f, 18f, 18f), STDownloads.Find(g))) tw -= 24f;
 				G.Line(new Rect(tx, row.y + 7f, tw, 22f), g.Title, 14, G.TextColor, on);
 				G.Line(new Rect(tx, row.y + 29f, tw, 18f), g.Sub, 12, on ? G.AccentInk : G.TextDim);
 				G.Text(new Rect(row.xMax - 14f - countWidth, row.y, countWidth, row.height), count, 12, G.TextFaint, false, TextAnchor.MiddleRight, false, ReSekaiFont.Mono);
@@ -364,7 +434,7 @@ namespace Sekai.STPlayer
 			STGroup g = group;
 			if (g == null || !ready && !STCatalog.IsBuilt)
 			{
-				G.Text(rect, ready ? "选择左边的剧情" : "同步完成后在这里选择要看的一话", 14, G.TextFaint, false, TextAnchor.MiddleCenter);
+				G.Text(rect, ready ? "请在左侧选择剧情" : "同步完成后可在此选择要观看的剧情", 14, G.TextFaint, false, TextAnchor.MiddleCenter);
 				if (launcher.Busy) launcher.DrawBusy(new Rect(rect.x + 24f, rect.yMax - 108f, rect.width - 48f, 84f));
 				return;
 			}
@@ -404,6 +474,10 @@ namespace Sekai.STPlayer
 			int last = Mathf.Min(g.Episodes.Count - 1, Mathf.CeilToInt((episodeScroll.y + view.height) / EpisodeRowHeight));
 			STEpisode clicked = null, record = null, export = null;
 			bool studio = g.Category == STCategory.Studio;
+			// Only some of the episodes downloaded: which.
+			ReSekaiDownloads.Item some = launcher.Downloads == null || studio ? null : STDownloads.Find(g);
+			List<STEpisode> saved = some != null && some.State == ReSekaiDownloads.State.Done ? STDownloads.Episodes(some) : null;
+			if (saved?.Count == g.Episodes.Count) saved = null;
 			for (int i = first; i <= last; i++)
 			{
 				STEpisode e = g.Episodes[i];
@@ -438,6 +512,7 @@ namespace Sekai.STPlayer
 					ReSekaiIcons.Draw(exp, ReSekaiIcon.Upload, expHover ? G.AccentInk : G.TextDim, 16f);
 					titleEnd = exp.x;
 				}
+				if (saved != null && saved.Contains(e) && ReSekaiDownloadsPage.Mark(new Rect(titleEnd - 24f, row.center.y - 9f, 18f, 18f), some)) titleEnd -= 26f;
 				G.Line(new Rect(tile.xMax + 14f, row.y, titleEnd - tile.xMax - 22f, row.height), e.Title, 14, G.TextColor, playing);
 			}
 			G.EndScroll();
@@ -473,13 +548,15 @@ namespace Sekai.STPlayer
 			GUI.enabled = was && ready;
 			x -= 12f;
 #endif
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR
+#if UNITY_STANDALONE_WIN || UNITY_STANDALONE_OSX || UNITY_EDITOR
+			// macOS too (2026-12-16): the hint says to put the files into the folder, and without the button its path was
+			// only in the subtitle. The address through ReSekaiPaths.FolderUrl (a proper file URL on a Mac).
 			float fw = G.ButtonWidth("打开文件夹", ReSekaiIcon.Folder, 15, h, null, ReSekaiIcon.None, null, true, 24f);
 			x -= fw;
 			if (G.Button(new Rect(x, r.center.y - h / 2f, fw, h), "打开文件夹", ReSekaiIcon.Folder, G.Look.Accent, false, null, null, 15))
 			{
 				System.IO.Directory.CreateDirectory(Msk.MskFile.Folder);
-				Application.OpenURL("file:///" + Msk.MskFile.Folder.Replace('\\', '/'));
+				Application.OpenURL(ReSekai.ReSekaiPaths.FolderUrl(Msk.MskFile.Folder));
 			}
 			x -= 12f;
 #endif
@@ -489,11 +566,11 @@ namespace Sekai.STPlayer
 			GUI.enabled = was;
 			float tw = x - r.x - 12f;
 			if (Event.current.type != EventType.Repaint || tw < 80f) return;
-			G.Line(new Rect(r.x, r.center.y - 20f, tw, 22f), g.Episodes.Count == 0 ? "还没有剧本" : $"{g.Episodes.Count} 个剧本", 14, G.TextColor, true);
+			G.Line(new Rect(r.x, r.center.y - 20f, tw, 22f), g.Episodes.Count == 0 ? "暂无剧本" : $"{g.Episodes.Count} 个剧本", 14, G.TextColor, true);
 #if UNITY_ANDROID && !UNITY_EDITOR
-			const string hint = "导入 Story Studio 导出的 .msk 或剧本包；别的分类里每话右边的导出按钮会把它存成剧本（也放在 文档/SekaiST）";
+			const string hint = "导入 Story Studio 导出的 .msk 或剧本包；其他分类中每话右侧的导出按钮可将其保存为剧本（同时存放于 文档/SekaiST）";
 #else
-			const string hint = "把 Story Studio 导出的 .msk 或剧本包放进文件夹；别的分类里每话右边的导出按钮会把它存成剧本";
+			const string hint = "将 Story Studio 导出的 .msk 或剧本包放入文件夹；其他分类中每话右侧的导出按钮可将其保存为剧本";
 #endif
 			G.Line(new Rect(r.x, r.center.y + 1f, tw, 18f), hint, 12, G.TextDim);
 		}
@@ -517,7 +594,7 @@ namespace Sekai.STPlayer
 				if (error != null) launcher.Status = error;
 			}
 			Rect toggle = new Rect(r.x, r.center.y - 12f, 44f, 24f);
-			bool next = G.Switch(toggle, playNext, 0x5001, "一话播完接着播同组的下一话；剧情菜单里的「連続再生」也能随时开关，跳过时可选「一覧に戻る」回到这里");
+			bool next = G.Switch(toggle, playNext, 0x5001, "一话播完后接着播放同组的下一话；也可随时通过剧情菜单中的「連続再生」开关，跳过时可选择「一覧に戻る」返回此处");
 			if (next != playNext)
 			{
 				playNext = next;
@@ -525,10 +602,23 @@ namespace Sekai.STPlayer
 				PlayerPrefs.Save();
 			}
 			GUI.enabled = was;
-			float tx = toggle.xMax + 12f, tw = play.x - tx - 12f;
+			float right = play.x;
+			if (download.On)
+			{
+				bool online = launcher.Net == ReSekaiLauncher.NetState.Online;
+				if (Event.current.type == EventType.Layout) download.Refresh(g.Category + "-" + g.Id, () => ready ? STDownloads.StoryItem(g) : null, ready && online && !launcher.Busy);
+				// Where the words beside it would have no room left, its icon.
+				float dw = ReSekaiDownloadButton.Width(G.LargeControlHeight);
+				bool icon = right - toggle.xMax < dw + 120f;
+				if (icon) dw = G.LargeControlHeight;
+				right -= dw + 10f;
+				download.Draw(new Rect(right, r.center.y - G.LargeControlHeight / 2f, dw, G.LargeControlHeight), online, () => STDownloads.StoryItem(g), icon);
+			}
+			float tx = toggle.xMax + 12f, tw = right - tx - 12f;
 			if (Event.current.type != EventType.Repaint || tw < 80f) return;
 			G.Line(new Rect(tx, r.center.y - 20f, tw, 22f), "连续播放", 14, G.TextColor, true);
-			G.Line(new Rect(tx, r.center.y + 1f, tw, 18f), $"共 {g.Episodes.Count} 话 · 资源在进入后由剧情画面下载", 12, G.TextDim);
+			string line = download.On ? download.Line("播放") : "资源在进入后由剧情画面下载", count = $"共 {g.Episodes.Count} 话";
+			G.Line(new Rect(tx, r.center.y + 1f, tw, 18f), string.IsNullOrEmpty(line) ? count : ReSekaiDownloadButton.Fit(tw, 12, count + " · " + line, line), 12, G.TextDim);
 		}
 	}
 }

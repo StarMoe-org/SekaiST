@@ -36,31 +36,46 @@ namespace Sekai.STPlayer.Msk
 		/// Loads an episode's story data (downloading it when needed) and writes it as .msk into the Studio folder;
 		/// done gets the file or an error.
 		/// </summary>
+		/// <remarks>
+		/// Every step that can throw answers through done instead: an exception would end the coroutine without calling
+		/// back, and the panel waited for an answer that never came (a write onto a full disk left its export at 正在导出
+		/// and every later export was ignored). The yields stay outside the try blocks, as C# requires.
+		/// </remarks>
 		public static IEnumerator ExportEpisode(STEpisode episode, Action<string, string> done)
 		{
-			string bundle = episode.Special != null ? AssetBundleNames.GetSpecialStoryScenarioBundleName(episode.Special.assetbundleName) : episode.Bundle;
-			string file = episode.Special != null ? episode.Special.scenarioId : episode.ScenarioId;
 			ScenarioSceneData data = null;
 			string error = null;
-			if (string.IsNullOrEmpty(bundle))
+			bool finished = false;
+			try
 			{
-				data = UnityEngine.Resources.Load<ScenarioSceneData>("Scenario/ScenarioData/" + file);
-			}
-			else
-			{
-				bool finished = false;
-				CP.SingletonMonoBehaviour<AssetManager>.Instance.LoadAssetBundleAndDownload(bundle, file, false, false, element =>
+				string bundle = episode.Special != null ? AssetBundleNames.GetSpecialStoryScenarioBundleName(episode.Special.assetbundleName) : episode.Bundle;
+				string file = episode.Special != null ? episode.Special.scenarioId : episode.ScenarioId;
+				if (string.IsNullOrEmpty(bundle))
 				{
-					if (element.LoadStatus == AssetManager.BundleElementLoadStatus.Success) data = element.LoadedResource as ScenarioSceneData;
-					else error = "剧情数据下载失败";
+					data = UnityEngine.Resources.Load<ScenarioSceneData>("Scenario/ScenarioData/" + file);
 					finished = true;
-				});
-				float until = UnityEngine.Time.realtimeSinceStartup + 120f;
-				while (!finished && UnityEngine.Time.realtimeSinceStartup < until) yield return null;
+				}
+				else
+				{
+					CP.SingletonMonoBehaviour<AssetManager>.Instance.LoadAssetBundleAndDownload(bundle, file, false, false, element =>
+					{
+						if (element.LoadStatus == AssetManager.BundleElementLoadStatus.Success) data = element.LoadedResource as ScenarioSceneData;
+						else error = "剧情数据下载失败";
+						finished = true;
+					});
+				}
 			}
+			catch (Exception ex)
+			{
+				UnityEngine.Debug.LogException(ex);
+				done(null, "无法读取剧情数据：" + Reason(ex));
+				yield break;
+			}
+			float until = UnityEngine.Time.realtimeSinceStartup + 120f;
+			while (!finished && UnityEngine.Time.realtimeSinceStartup < until) yield return null;
 			if (data == null)
 			{
-				done(null, error ?? "读不到剧情数据");
+				done(null, error ?? "无法读取剧情数据");
 				yield break;
 			}
 			string text;
@@ -71,15 +86,34 @@ namespace Sekai.STPlayer.Msk
 			catch (Exception ex)
 			{
 				UnityEngine.Debug.LogException(ex);
-				done(null, "转换失败：" + ex.Message);
+				done(null, "无法转换剧情数据：" + Reason(ex));
 				yield break;
 			}
-			string name = Global(episode.Type) + "_" + episode.Id + (string.IsNullOrEmpty(episode.Title) ? string.Empty : "_" + episode.Title);
-			foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-			Directory.CreateDirectory(MskFile.Folder);
-			string path = Path.Combine(MskFile.Folder, name + ".msk");
-			File.WriteAllText(path, text, new UTF8Encoding(false));
+			string path;
+			try
+			{
+				string name = Global(episode.Type) + "_" + episode.Id + (string.IsNullOrEmpty(episode.Title) ? string.Empty : "_" + episode.Title);
+				foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+				Directory.CreateDirectory(MskFile.Folder);
+				path = Path.Combine(MskFile.Folder, name + ".msk");
+				File.WriteAllText(path, text, new UTF8Encoding(false));
+			}
+			catch (Exception ex)
+			{
+				// A full disk, no permission, a path too long.
+				UnityEngine.Debug.LogException(ex);
+				done(null, "无法写入剧本文件：" + Reason(ex));
+				yield break;
+			}
+			// Outside the try: an exception of the caller's own callback is not reported as a failed write.
 			done(path, null);
+		}
+
+		/// <summary>Why, in the user's words (ReSekaiErrors); the exception's own text when that gives none.</summary>
+		private static string Reason(Exception ex)
+		{
+			string why = global::ReSekai.ReSekaiErrors.DescribeLocal(ex);
+			return string.IsNullOrEmpty(why) ? ex.Message : why;
 		}
 
 		private static string Global(StoryType type) => global::ReSekai.ReSekaiRemote.TypeName(type);

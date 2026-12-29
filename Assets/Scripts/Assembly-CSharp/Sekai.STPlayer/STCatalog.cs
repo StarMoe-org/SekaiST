@@ -160,7 +160,7 @@ namespace Sekai.STPlayer
 			{
 				UnityEngine.Debug.LogError($"[SekaiST] studio folder: {ex}");
 			}
-			if (broken > 0) g.Sub = $"{broken} 个文件读不了 · {Msk.MskFile.Shown(folder)}";
+			if (broken > 0) g.Sub = $"{broken} 个文件无法读取 · {Msk.MskFile.Shown(folder)}";
 			groups[STCategory.Studio] = new List<STGroup> { g };
 		}
 

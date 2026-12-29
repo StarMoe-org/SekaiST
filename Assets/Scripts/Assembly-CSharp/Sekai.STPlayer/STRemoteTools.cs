@@ -126,6 +126,7 @@ namespace ReSekai
 					Description = "像人一样操作游戏的剧情画面：list 列出现在能点的按钮、开关、输入框、列表（编号、文字、位置）；tap 点按（点画面空白处翻到下一句）、double_tap、long_press、drag、pinch、scroll、type、back。"
 						+ "触摸走游戏本身的输入，和真手指一样。" }
 			};
+			tools.AddRange(DownloadTools("story（类型-编号，如 event-150、unit-1、card-1201、special-30）"));
 			return tools;
 		}
 
@@ -256,7 +257,7 @@ namespace ReSekai
 		private static STBootDashboard ListScreen()
 		{
 			STBootDashboard d = FindObjectOfType<STBootDashboard>();
-			if (d == null || !d.IsReady) throw new InvalidOperationException("开始面板还没准备好（等同步完成；status 的 ready 为 true）");
+			if (d == null || !d.IsReady) throw new InvalidOperationException("数据尚未同步完成，请在 status 的 ready 为 true 后再试");
 			return d;
 		}
 
@@ -325,7 +326,7 @@ namespace ReSekai
 			}
 			catch (FormatException ex)
 			{
-				throw new ArgumentException("剧本读不了：" + ex.Message);
+				throw new ArgumentException("无法读取剧本：" + ex.Message);
 			}
 			string error;
 			if ((bool?)c.Args["record"] ?? false)

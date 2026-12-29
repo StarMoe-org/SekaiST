@@ -15,6 +15,9 @@ namespace Sekai.STPlayer
 		/// <summary>The episode on screen, null on the panel.</summary>
 		public static STEpisode Playing { get; private set; }
 
+		/// <summary>The episode played last, null before the first.</summary>
+		public static STEpisode Last { get; private set; }
+
 		/// <summary>Why the last episode came back early (download error), shown by the panel; null when it ended normally.</summary>
 		public static string LastError { get; set; }
 
@@ -80,7 +83,8 @@ namespace Sekai.STPlayer
 			catch (Exception ex)
 			{
 				Debug.LogException(ex);
-				LastError = "播放失败：" + ex.Message;
+				string why = global::ReSekai.ReSekaiErrors.Describe(ex);
+				LastError = "播放失败：" + (string.IsNullOrEmpty(why) ? ex.Message : why);
 				BackToPanel();
 			}
 		}
@@ -92,7 +96,7 @@ namespace Sekai.STPlayer
 		/// </summary>
 		private static void Play(STEpisode episode)
 		{
-			Playing = episode;
+			Playing = Last = episode;
 			// The game always comes to a story with a BGM playing or stopped (name ""); the panel plays none (name null).
 			// Without this the story pushes its BGM over the null name and the exit pops it back: ArgumentNullException in
 			// BGMPlayer.PopPlay, and the next exit brings the previous story's BGM back on the panel.

@@ -49,8 +49,9 @@ namespace Sekai.STPlayer.Msk
 #if UNITY_ANDROID && !UNITY_EDITOR
 				(Folder, "应用文件/Studio"),   // Android: scripts live in the app's own folder (imported through the system picker)
 #endif
-				(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "文档"),
-				(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "视频"),
+				// ReSekaiPaths.SystemFolder: on a Mac ~/Documents and ~/Movies (Mono reports the home folder and ~/Videos).
+				(global::ReSekai.ReSekaiPaths.SystemFolder(Environment.SpecialFolder.MyDocuments), "文档"),
+				(global::ReSekai.ReSekaiPaths.SystemFolder(Environment.SpecialFolder.MyVideos), "视频"),
 				(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "图片"),
 				(UnityEngine.Application.persistentDataPath, "应用文件"),
 				(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "用户文件夹"),
@@ -124,12 +125,16 @@ namespace Sekai.STPlayer.Msk
 			imported = null;
 			Importing = false;
 			if (r == "cancel") return string.Empty;
-			if (r.StartsWith("error:", StringComparison.Ordinal)) return "导入失败：" + r.Substring(6);
+			if (r.StartsWith("error:", StringComparison.Ordinal))
+			{
+				UnityEngine.Debug.LogWarning("[Msk] import: " + r.Substring(6));
+				return "导入失败：" + global::ReSekai.ReSekaiErrors.Describe(r.Substring(6));
+			}
 			string[] lines = r.Split('\n');
 			string[] counts = lines[0].Split('|');
 			int copied = int.Parse(counts[0]), skipped = counts.Length > 1 ? int.Parse(counts[1]) : 0;
-			string text = copied == 0 ? "没有导入：只认 .msk 和剧本包 .zip" : copied == 1 ? "已导入 " + lines[1] : $"已导入 {copied} 个剧本";
-			return skipped > 0 && copied > 0 ? text + $"（跳过 {skipped} 个别的文件）" : text;
+			string text = copied == 0 ? "未导入任何文件：仅支持 .msk 和剧本包 .zip" : copied == 1 ? "已导入 " + lines[1] : $"已导入 {copied} 个剧本";
+			return skipped > 0 && copied > 0 ? text + $"（已跳过 {skipped} 个其他文件）" : text;
 #else
 			return null;
 #endif

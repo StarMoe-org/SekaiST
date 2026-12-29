@@ -146,7 +146,7 @@ public final class STFiles {
             }
             File target = new File(folder, name);
             try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(target)) {
-                if (in == null) throw new java.io.IOException("打不开");
+                if (in == null) throw new java.io.IOException("无法打开文件");
                 byte[] buffer = new byte[65536];
                 long total = 0;
                 int n;

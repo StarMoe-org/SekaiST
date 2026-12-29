@@ -129,15 +129,20 @@ namespace Sekai.STPlayer
 		/// <summary>Starts a recording; returns an error, or null.</summary>
 		public static string Begin(Options o)
 		{
-			if (Current != null) return "已经在录制（" + Current.Status + "）";
-			if (o?.Episode == null) return "没有选择剧情";
+			if (Current != null) return "正在录制中（" + Current.Status + "）";
+			if (o?.Episode == null) return "未选择剧情";
 			if (o.Fps != 60 && o.Fps != 30) o.Fps = 30;
 #if UNITY_ANDROID && !UNITY_EDITOR
 			o.Output = string.IsNullOrEmpty(o.Output) ? FileName(o.Episode) : SafeName(Path.GetFileNameWithoutExtension(o.Output));
 #elif !UNITY_STANDALONE && !UNITY_EDITOR
-			return "这个平台还不能录制";
+			return "此平台暂不支持录制";
 #else
-			if (ReSekaiFfmpegSink.FindExecutable() == null) return "没有找到 ffmpeg：放到程序旁边或加入 PATH";
+			if (ReSekaiFfmpegSink.FindExecutable() == null)
+			{
+				return Application.platform == RuntimePlatform.OSXPlayer
+					? "没有找到 ffmpeg（可用 Homebrew 安装：brew install ffmpeg）"
+					: "没有找到 ffmpeg：请将其放在程序旁边或加入 PATH";
+			}
 			// ReSekaiPaths.Videos is already Videos/<product>.
 			if (string.IsNullOrEmpty(o.Output)) o.Output = Path.Combine(ReSekaiPaths.Videos, FileName(o.Episode) + ".mp4");
 #endif
@@ -286,12 +291,12 @@ namespace Sekai.STPlayer
 		private IEnumerator Body()
 		{
 			STEpisode episode = options.Episode;
-			Status = "等开始面板就绪…";
+			Status = "正在等待开始面板就绪…";
 			float t0 = Time.realtimeSinceStartup;
 			STBootDashboard panel;
 			while ((panel = FindObjectOfType<STBootDashboard>()) == null || !panel.IsReady || panel.IsBusy)
 			{
-				if (Time.realtimeSinceStartup - t0 > StartTimeoutSec) throw new TimeoutException("开始面板一直没有就绪");
+				if (Time.realtimeSinceStartup - t0 > StartTimeoutSec) throw new TimeoutException("开始面板长时间未就绪");
 				yield return null;
 			}
 
@@ -327,8 +332,8 @@ namespace Sekai.STPlayer
 			{
 				if (cancelRequested) throw new OperationCanceledException("已取消");
 				if (STLaunch.Playing == null && STLaunch.Pending == null && Time.realtimeSinceStartup - t0 > 3f)
-					throw new InvalidOperationException(STLaunch.LastError ?? "剧情没有开始");
-				if (Time.realtimeSinceStartup - t0 > StartTimeoutSec) throw new TimeoutException("剧情一直没有开始");
+					throw new InvalidOperationException(STLaunch.LastError ?? "剧情未能开始");
+				if (Time.realtimeSinceStartup - t0 > StartTimeoutSec) throw new TimeoutException("剧情长时间未开始");
 				player = STLaunch.Playing == episode ? FindObjectOfType<ScenarioPlayer>() : null;
 				if (player != null && player.IsPlaying) break;
 				yield return null;
@@ -394,7 +399,7 @@ namespace Sekai.STPlayer
 				$"mix {mix.Playbacks} playbacks ({mix.Silent} silent), peak {mix.Peak:F2} before the limiter, limited {mix.LimitedMs} ms; {mix.Summary}");
 			if (trace != null) File.WriteAllText(work + ".trace.csv", trace.ToString());
 
-			Status = "等编码器写完…";
+			Status = "正在等待编码器完成写入…";
 			sink.CompleteAdding();
 			while (!sink.IsFinished)
 			{
@@ -499,11 +504,11 @@ namespace Sekai.STPlayer
 				float k = Mathf.Min(1f, Mathf.Min(1920f / Mathf.Max(width, height), 1080f / Mathf.Min(width, height)));
 				width = Mathf.RoundToInt(width * k) & ~15;
 				height = Mathf.RoundToInt(height * k) & ~15;
-				if (!ReSekaiAndroidVideoSink.CanEncode(width, height)) throw new InvalidOperationException($"这台手机的视频编码器不支持 {width}×{height}");
+				if (!ReSekaiAndroidVideoSink.CanEncode(width, height)) throw new InvalidOperationException($"此设备的视频编码器不支持 {width}×{height}");
 			}
 			sink = new ReSekaiAndroidVideoSink(options.Output, width, height, options.Fps, null, video);
 #else
-			throw new PlatformNotSupportedException("这个平台还不能录制");
+			throw new PlatformNotSupportedException("此平台暂不支持录制");
 #endif
 			screenTarget = new RenderTexture(Screen.width, Screen.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear) { name = "STRecorderScreen" };
 			screenTarget.Create();
@@ -522,7 +527,7 @@ namespace Sekai.STPlayer
 
 		private void CaptureFrame(int index)
 		{
-			if (Screen.width != screenTarget.width || Screen.height != screenTarget.height) throw new InvalidOperationException("录制中窗口大小变了");
+			if (Screen.width != screenTarget.width || Screen.height != screenTarget.height) throw new InvalidOperationException("录制期间窗口大小发生了变化");
 			ScreenCapture.CaptureScreenshotIntoRenderTexture(screenTarget);
 			Texture source = screenTarget;
 			if (flipTarget != null)
@@ -533,7 +538,7 @@ namespace Sekai.STPlayer
 			}
 			Configure(captureMaterial, source, sinkWidth, sinkHeight);
 			Graphics.Blit(source, captureTarget, captureMaterial, 1);
-			if (!SystemInfo.supportsAsyncGPUReadback) throw new InvalidOperationException("这台设备不能异步读回画面");
+			if (!SystemInfo.supportsAsyncGPUReadback) throw new InvalidOperationException("此设备不支持异步读回画面");
 			var pending = new Readback(sink) { Index = index };
 			pending.Request = AsyncGPUReadback.Request(captureTarget, 0, TextureFormat.RGBA32, pending.Take);
 			readbacks.Enqueue(pending);

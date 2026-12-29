@@ -363,7 +363,12 @@ namespace ReSekai
 
 		private static string cachedPath;
 
-		/// <summary>Next to the player first, then PATH. Null when there is none.</summary>
+		/// <summary>
+		/// Next to the player first, then PATH, then (macOS) where Homebrew and MacPorts install it: an app started from the
+		/// Finder or the Dock gets only the system's PATH (/usr/bin:/bin:/usr/sbin:/sbin), so Homebrew's ffmpeg was not found
+		/// there although the same app started from a terminal found it (as SekaiMV and SekaiVL look for it). Null when
+		/// there is none.
+		/// </summary>
 		public static string FindExecutable()
 		{
 			if (cachedPath != null) return cachedPath.Length > 0 ? cachedPath : null;
@@ -375,6 +380,12 @@ namespace ReSekai
 				if (dir.Trim().Length == 0) continue;
 				try { candidates.Add(Path.Combine(dir.Trim().Trim('"'), exe)); }
 				catch (ArgumentException) { }
+			}
+			if (Application.platform == RuntimePlatform.OSXPlayer || Application.platform == RuntimePlatform.OSXEditor)
+			{
+				candidates.Add("/opt/homebrew/bin/ffmpeg");   // Homebrew on Apple silicon
+				candidates.Add("/usr/local/bin/ffmpeg");      // Homebrew on Intel, manual installs
+				candidates.Add("/opt/local/bin/ffmpeg");      // MacPorts
 			}
 			cachedPath = string.Empty;
 			foreach (string candidate in candidates)
